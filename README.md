@@ -3,4 +3,9 @@
 A single page that draws on a 32x20 LED matrix tag over Bluetooth LE (Web Bluetooth).
 Open it in Chrome on Android or on a PC, press the connect button and pick the tag.
 
-It needs an https address for the microphone ("sound" screen), which is why it is hosted here.
+- **Language:** English by default; Korean and Vietnamese from the list at the top. The choice is kept on the device.
+- **Without internet:** `index.html` is one file that fetches nothing. Copy it to the phone and open it in Chrome:
+  everything works except the "sound" screen, because a browser gives the microphone only to an https page.
+- **Without internet, with sound:** open the hosted page once while online. `sw.js` keeps a copy on the device
+  (the line at the bottom of the page says so), and the page opens from that copy afterwards, still as an https page.
+  A new version of the page shows from the second time it is opened.

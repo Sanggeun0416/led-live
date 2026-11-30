@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -8,7 +8,10 @@
   Live screen of the 32x20 LED tag from a phone (Web Bluetooth: Chrome on Android or on a PC).
   The page writes whole frames to the tag's 0x1337 characteristic with BLE_CMD_LED_LIVE (0xE2,
   src/main/oepl_proto.h): 1 bit a pixel when the frame is only on / off (one write of 84 bytes),
-  4 bits a pixel otherwise (two writes). One file, no libraries: copy it to the phone and open it in Chrome.
+  4 bits a pixel otherwise (two writes). One file, no libraries, nothing fetched: copy it to the phone and
+  open it in Chrome, with no internet at all. Only the microphone (sound) needs the page to come from https;
+  there a service worker (sw.js next to the page, if the host has it) keeps a copy for the times without a network.
+  The words on the page come in English, Korean and Vietnamese (the table L below).
 -->
 <style>
   :root { --bg: #101114; --panel: #1b1d22; --line: #2c2f36; --text: #e9e6df; --dim: #9a968c; --led: #ffb300; --off: #2a2620; --warn: #ff6b5e; }
@@ -22,59 +25,67 @@
   button.on { border-color: var(--led); color: var(--led); }
   button.main { background: var(--led); color: #1a1300; border-color: var(--led); font-weight: 600; }
   button:disabled { opacity: .45; }
+  select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; min-height: 44px; }
   #status { font-size: 13px; color: var(--dim); min-height: 20px; margin: 6px 0 10px; }
   #status.err { color: var(--warn); }
   #screen { width: 100%; aspect-ratio: 32 / 20; display: block; background: #000; border-radius: 10px; touch-action: none; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .row > button { flex: 1 1 0; white-space: nowrap; }
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-  .grid > button { padding: 10px 6px; white-space: nowrap; }
+  .grid > button { padding: 10px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   label { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--dim); }
   input[type=range] { flex: 1; accent-color: var(--led); height: 32px; }
   input[type=text] { flex: 3 1 0; min-width: 0; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
   input[type=text]:focus { outline: none; border-color: var(--led); }
   h2 { font-size: 13px; color: var(--dim); font-weight: 500; margin: 18px 0 0; }
   #stat { font-size: 14px; color: var(--dim); margin-top: 14px; font-variant-numeric: tabular-nums; }
+  #ver { font-size: 12px; color: var(--dim); margin-top: 18px; opacity: .7; }
 </style>
 </head>
 <body>
 <header>
   <h1>LED Live</h1>
-  <button id="connect" class="main">연결</button>
+  <select id="lang" aria-label="Language">
+    <option value="en">English</option>
+    <option value="ko">한국어</option>
+    <option value="vi">Tiếng Việt</option>
+  </select>
+  <button id="connect" class="main" data-t="connect">Connect</button>
 </header>
-<div id="status">연결 안 됨. 연결 없이도 아래 화면에 그려 볼 수 있음.</div>
+<div id="status"></div>
 
 <canvas id="screen"></canvas>
 
-<h2>그림판</h2>
+<h2 data-t="draw">Drawing</h2>
 <div class="row">
-  <button id="pen" class="on">펜</button>
-  <button id="eraser">지우개</button>
-  <button id="clear">전체 지우기</button>
-  <button id="invert">반전</button>
+  <button id="pen" class="on" data-t="pen">Pen</button>
+  <button id="eraser" data-t="eraser">Eraser</button>
+  <button id="clear" data-t="clear">Clear</button>
+  <button id="invert" data-t="invert">Invert</button>
 </div>
 
-<h2>애니메이션</h2>
+<h2 data-t="anim">Animations</h2>
 <div class="grid" id="anims">
-  <button data-demo="ball">공</button>
-  <button data-demo="rain">비</button>
-  <button data-demo="ripple">물결</button>
-  <button data-demo="clock">시계</button>
-  <button data-demo="sound">소리 반응</button>
+  <button data-demo="ball" data-t="a.ball">Ball</button>
+  <button data-demo="rain" data-t="a.rain">Rain</button>
+  <button data-demo="ripple" data-t="a.ripple">Ripple</button>
+  <button data-demo="clock" data-t="a.clock">Clock</button>
+  <button data-demo="sound" data-t="a.sound">Sound</button>
 </div>
 
-<h2>전광판 <span id="msgn"></span></h2>
+<h2><span data-t="sign">Scrolling text</span> <span id="msgn"></span></h2>
 <div class="row">
-  <input id="msg" type="text" value="SKAICHIPS 안녕하세요" maxlength="80" placeholder="띄울 문구" enterkeyhint="go">
-  <button id="go">띄우기</button>
+  <input id="msg" type="text" maxlength="80" enterkeyhint="go">
+  <button id="go" data-t="go">Show</button>
 </div>
 <div class="row">
-  <button id="slower">느리게</button>
-  <button id="faster">빠르게</button>
+  <button id="slower" data-t="slower">Slower</button>
+  <button id="faster" data-t="faster">Faster</button>
 </div>
 <div id="stat">FPS -</div>
 
-<label>밝기 <input id="level" type="range" min="8" max="255" value="255"> <span id="levelv">255</span></label>
+<label><span data-t="bright">Brightness</span> <input id="level" type="range" min="8" max="255" value="255"> <span id="levelv">255</span></label>
+<div id="ver"></div>
 
 <script>
 'use strict';
@@ -87,6 +98,77 @@ const fb = new Uint8Array(W * H);           // the screen, level of every LED
 
 const $ = id => document.getElementById(id);
 const cv = $('screen'), ctx = cv.getContext('2d');
+
+/* ---------- the words on the page ---------- */
+// English unless the visitor picked another language here before. An element with data-t shows the text of
+// that key; {0} is filled in by the caller. A key missing in a language falls back to English.
+const PAGE_REV = 'r3';
+const L = {
+  en: {
+    connect: 'Connect', disconnect: 'Disconnect',
+    idle: 'Not connected. You can draw on the screen below without a connection.', off: 'Not connected.',
+    draw: 'Drawing', pen: 'Pen', eraser: 'Eraser', clear: 'Clear', invert: 'Invert',
+    anim: 'Animations',
+    'a.pong': 'Pong', 'a.snake': 'Snake', 'a.tetris': 'Tetris', 'a.breakout': 'Breakout', 'a.cannon': 'Cannon',
+    'a.car-race': 'Cars', 'a.piano-roll': 'Piano',
+    'a.ball': 'Ball', 'a.rain': 'Rain', 'a.ripple': 'Ripple', 'a.clock': 'Clock', 'a.sound': 'Sound',
+    sign: 'Scrolling text', count: '({0} / {1})', msgHint: 'Message to show', msgDefault: 'Hello SKAICHIPS',
+    go: 'Show', slower: 'Slower', faster: 'Faster', bright: 'Brightness',
+    playing: 'Playing: {0}', connected: 'Connected: {0} · Drawing',
+    picking: 'Choosing a device...', connecting: 'Connecting: {0}', connFail: 'Connection failed: {0}',
+    err: 'Error: {0}', noText: 'Type a message first', sending: 'Sending the text...',
+    noBt: 'This browser has no Web Bluetooth. Open the page in Chrome on Android or on a PC.',
+    micErr: 'The microphone cannot be used: {0}',
+    micFile: 'Sound needs the online page (https). Everything else works from this file.',
+    refused: 'The tag refused the command (its firmware may have no live mode)',
+    offline: 'saved for use without internet',
+  },
+  ko: {
+    connect: '연결', disconnect: '끊기',
+    idle: '연결 안 됨. 연결 없이도 아래 화면에 그려 볼 수 있음.', off: '연결 안 됨.',
+    draw: '그림판', pen: '펜', eraser: '지우개', clear: '전체 지우기', invert: '반전',
+    anim: '애니메이션',
+    'a.pong': '퐁', 'a.snake': '뱀', 'a.tetris': '테트리스', 'a.breakout': '벽돌깨기', 'a.cannon': '대포',
+    'a.car-race': '자동차', 'a.piano-roll': '피아노',
+    'a.ball': '공', 'a.rain': '비', 'a.ripple': '물결', 'a.clock': '시계', 'a.sound': '소리 반응',
+    sign: '전광판', count: '({0} / {1}자)', msgHint: '띄울 문구', msgDefault: 'SKAICHIPS 안녕하세요',
+    go: '띄우기', slower: '느리게', faster: '빠르게', bright: '밝기',
+    playing: '재생 중: {0}', connected: '연결됨: {0} · 그림판',
+    picking: '장치 고르는 중...', connecting: '연결 중: {0}', connFail: '연결 실패: {0}',
+    err: '오류: {0}', noText: '띄울 문구를 먼저 입력해야 함', sending: '전광판 전송 중...',
+    noBt: '이 브라우저는 Web Bluetooth 를 지원하지 않음. 안드로이드 또는 PC 의 Chrome 으로 열어야 함.',
+    micErr: '마이크를 쓸 수 없음: {0}',
+    micFile: '소리 반응은 온라인 페이지(https)에서만 됨. 나머지 기능은 이 파일로 모두 됨.',
+    refused: 'tag 가 명령을 거부함 (실시간 모드가 없는 펌웨어일 수 있음)',
+    offline: '인터넷 없이 쓸 수 있게 저장됨',
+  },
+  vi: {
+    connect: 'Kết nối', disconnect: 'Ngắt',
+    idle: 'Chưa kết nối. Bạn vẫn có thể vẽ thử trên màn hình bên dưới.', off: 'Chưa kết nối.',
+    draw: 'Vẽ', pen: 'Bút', eraser: 'Tẩy', clear: 'Xóa hết', invert: 'Đảo màu',
+    anim: 'Hoạt ảnh',
+    'a.pong': 'Pong', 'a.snake': 'Rắn', 'a.tetris': 'Xếp hình', 'a.breakout': 'Phá gạch', 'a.cannon': 'Đại bác',
+    'a.car-race': 'Đua xe', 'a.piano-roll': 'Piano',
+    'a.ball': 'Bóng', 'a.rain': 'Mưa', 'a.ripple': 'Gợn sóng', 'a.clock': 'Đồng hồ', 'a.sound': 'Âm thanh',
+    sign: 'Chữ chạy', count: '({0} / {1} ký tự)', msgHint: 'Nội dung hiển thị', msgDefault: 'Xin chào SKAICHIPS',
+    go: 'Hiển thị', slower: 'Chậm hơn', faster: 'Nhanh hơn', bright: 'Độ sáng',
+    playing: 'Đang phát: {0}', connected: 'Đã kết nối: {0} · Vẽ',
+    picking: 'Đang chọn thiết bị...', connecting: 'Đang kết nối: {0}', connFail: 'Kết nối thất bại: {0}',
+    err: 'Lỗi: {0}', noText: 'Hãy nhập nội dung trước', sending: 'Đang gửi nội dung...',
+    noBt: 'Trình duyệt này không hỗ trợ Web Bluetooth. Hãy mở trang bằng Chrome trên Android hoặc máy tính.',
+    micErr: 'Không dùng được micro: {0}',
+    micFile: 'Âm thanh chỉ dùng được trên trang trực tuyến (https). Các chức năng khác vẫn dùng được từ tệp này.',
+    refused: 'Tag từ chối lệnh (firmware có thể chưa có chế độ trực tiếp)',
+    offline: 'đã lưu để dùng khi không có mạng',
+  },
+};
+let lang = 'en';
+try { const v = localStorage.getItem('led-live-lang'); if (L[v]) lang = v; } catch (e) { /* no storage: English */ }
+function t(key, ...a) {
+  const v = L[lang][key] ?? L.en[key] ?? key;
+  return v.replace(/\{(\d)\}/g, (m, i) => a[i] ?? '');
+}
+function setT(el, key) { el.dataset.t = key; el.textContent = t(key); }
 let dev = null, ch = null, chain = Promise.resolve();
 let busy = false, dirty = false, lastSend = 0, sent = 0, sentAt = 0;
 let tool = 1, demo = null, demoTimer = null, audio = null;
@@ -284,7 +366,11 @@ async function startDemo(name) {
       const an = ac.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.6;
       ac.createMediaStreamSource(stream).connect(an);
       audio = { an, buf: new Uint8Array(an.frequencyBinCount) };
-    } catch (e) { say('마이크를 쓸 수 없음: ' + e.message, true); return; }
+    } catch (e) {
+      // a page opened as a file gets no microphone from the browser, whatever the app's permission says
+      if (location.protocol === 'https:') say('micErr', true, e.message); else say('micFile', true);
+      return;
+    }
   }
   demo = name;
   // A new scene comes in through the dark, and its frames are mixed by the tag over one frame time: both as
@@ -292,7 +378,7 @@ async function startDemo(name) {
   sceneNext = true;
   blendWant = demos[name].blend || demos[name].ms;
   sceneFade(); mixMs = blendWant;
-  nowPlaying(document.querySelector(`[data-demo="${name}"]`).textContent);
+  nowPlaying('a.' + name);
   document.querySelectorAll('[data-demo]').forEach(b => b.classList.toggle('on', b.dataset.demo === name));
   let n = 0;
   const run = () => { demos[name].step(n++); changed(); };
@@ -309,9 +395,8 @@ function stopDemo() {
   $('go').classList.remove('on');
 }
 $('msg').addEventListener('keydown', e => { if (e.key === 'Enter') startText(); });
-const countMsg = () => { $('msgn').textContent = `(${$('msg').value.length} / ${$('msg').maxLength}자)`; };
+const countMsg = () => { $('msgn').textContent = t('count', $('msg').value.length, $('msg').maxLength); };
 $('msg').addEventListener('input', countMsg);
-countMsg();
 $('slower').onclick = () => { textSpeed = Math.max(0, textSpeed - 1); if (sheet && sheet.banner) startText(); };
 $('faster').onclick = () => { textSpeed = Math.min(TEXT_FPS.length - 1, textSpeed + 1); if (sheet && sheet.banner) startText(); };
 $('go').onclick = () => sheet && sheet.banner ? stopDemo() : startText();
@@ -396,13 +481,13 @@ function bannerSheet(fps) {
   return { data: d, len, gap };
 }
 function startText() {
-  const t = $('msg').value.trim();
-  if (!t) { say('띄울 문구를 먼저 입력해야 함', true); return; }
+  const text = $('msg').value.trim();
+  if (!text) { say('noText', true); return; }
   stopDemo();
-  renderText(t);
+  renderText(text);
   $('msg').blur();                          // the phone's keyboard goes away
   const fps = TEXT_FPS[textSpeed], bn = bannerSheet(fps);
-  sheet = { label: '전광판', banner: true, data: bn.data };
+  sheet = { key: 'sign', banner: true, data: bn.data };
   mute = true; dirty = false;
   $('go').classList.add('on');
   holdDark = !!ch;                          // dark until the tag has the sheet, as the matrix is
@@ -418,14 +503,14 @@ function startText() {
   };
   run();
   every(1000 / fps, run);
-  if (ch) { say('전광판 전송 중...'); showOnTag(sheet); }
+  if (ch) { say('sending'); showOnTag(sheet); }
 }
 
 function startSheet(s) {
   stopDemo();
   sheet = s; mute = true; dirty = false;
   sceneFade(); mixMs = 100;                 // as the tag shows it: 10 frames a second, mixed
-  nowPlaying(s.label);
+  nowPlaying(s.key);
   document.querySelectorAll('[data-sheet]').forEach(b => b.classList.toggle('on', b.dataset.sheet === s.id));
   let n = 0;
   const run = () => { sheetFrame(s, n++); if (sheetStream) changed(); else touch(); };
@@ -437,17 +522,26 @@ function startSheet(s) {
 const firstDemo = $('anims').firstElementChild;
 for (const s of SHEETS) {
   const b = document.createElement('button');
-  b.textContent = s.label; b.dataset.sheet = s.id;
+  s.key = 'a.' + s.id;                      // the name shown comes from the table L, not from the label above
+  b.dataset.sheet = s.id; setT(b, s.key);
   b.onclick = () => sheet === s ? stopDemo() : startSheet(s);
   $('anims').insertBefore(b, firstDemo);
 }
 
 /* ---------- Bluetooth ---------- */
-function say(text, err) { $('status').textContent = text; $('status').classList.toggle('err', !!err); }
+/// The status line: a key of L and what goes into its {0}. Kept, so a change of language rewrites it;
+/// a function among the values is called then (the name of what plays is itself a word of L)
+let said = ['idle', false, []];
+function say(key, err, ...args) { said = [key, err, args]; sayDraw(); }
+function sayDraw() {
+  const [key, err, args] = said;
+  $('status').textContent = t(key, ...args.map(a => typeof a === 'function' ? a() : a));
+  $('status').classList.toggle('err', !!err);
+}
 /// The status line while connected: what is on the matrix now (an animation's name, or the drawing)
-function nowPlaying(label) { if (ch) say(label ? '재생 중: ' + label : '연결됨: ' + dev.name + ' · 그림판'); }
+function nowPlaying(key) { if (ch) { if (key) say('playing', false, () => t(key)); else say('connected', false, dev.name); } }
 function cmd(id, ...payload) { return new Uint8Array([id >> 8, id & 0xFF, ...payload]); }
-function op(fn) { chain = chain.then(fn).catch(e => say('오류: ' + e.message, true)); return chain; }  // one GATT call at a time
+function op(fn) { chain = chain.then(fn).catch(e => say('err', true, e.message)); return chain; }  // one GATT call at a time
 
 /// The writes of the frame on screen: 1 bit a pixel if it is only on / off, else 4 bits in two writes
 function frameWrites(scene) {
@@ -498,22 +592,22 @@ function onNotify(e) {
     // sheet up before the live screen took over: leaving the live screen brings it back
     if (id === CMD_SHOWN) op(() => ch.writeValueWithResponse(cmd(CMD_LIVE, 0)));
     up = null; holdDark = false;
-    nowPlaying(sheet.label);
+    nowPlaying(sheet.key);
   } else if (id === CMD_REQ && sheet && !sheet.data) {
     sheetStream = true; mute = false;       // a stored animation this tag does not have: the page sends the frames
     sceneNext = true; blendWant = 100;
   }
-  else if (id === CMD_ERR) say('tag 가 명령을 거부함 (실시간 모드가 없는 펌웨어일 수 있음)', true);
+  else if (id === CMD_ERR) say('refused', true);
 }
 
 async function connect() {
-  if (!navigator.bluetooth) { say('이 브라우저는 Web Bluetooth 를 지원하지 않음. 안드로이드 또는 PC 의 Chrome 으로 열어야 함.', true); return; }
+  if (!navigator.bluetooth) { say('noBt', true); return; }
   try {
-    say('장치 고르는 중...');
+    say('picking');
     dev = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: 'ATC_' }, { namePrefix: 'atc_' }, { services: [0x1337] }], optionalServices: [0x1337] });
     dev.addEventListener('gattserverdisconnected', onGone);
-    say('연결 중: ' + dev.name);
+    say('connecting', false, dev.name);
     const gatt = await dev.gatt.connect();
     const c = await (await gatt.getPrimaryService(0x1337)).getCharacteristic(0x1337);
     await c.startNotifications();
@@ -522,12 +616,12 @@ async function connect() {
     // a live setting first: it marks this link as a phone's, even if only stored animations get picked
     await c.writeValueWithResponse(cmd(CMD_LIVE, LIVE_SET, 0));
     ch = c; sent = 0; sentAt = 0; blendSent = 0;
-    $('connect').textContent = '끊기'; $('connect').classList.remove('main');
+    setT($('connect'), 'disconnect'); $('connect').classList.remove('main');
     keepAwake(true);
-    nowPlaying(sheet ? sheet.label : demo ? document.querySelector(`[data-demo="${demo}"]`).textContent : null);
+    nowPlaying(sheet ? sheet.key : demo ? 'a.' + demo : null);
     setLevel();
     if (sheet) showOnTag(sheet); else { dirty = true; pump(); }
-  } catch (e) { say('연결 실패: ' + e.message, true); onGone(); }
+  } catch (e) { say('connFail', true, e.message); onGone(); }
 }
 async function disconnect() {
   const c = ch; ch = null;
@@ -550,8 +644,8 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => { if (ch && document.visibilityState === 'visible') keepAwake(true); });
 function onGone() {
   ch = null; busy = false; keepAwake(false);
-  $('connect').textContent = '연결'; $('connect').classList.add('main');
-  if (!$('status').classList.contains('err')) say('연결 안 됨.');
+  setT($('connect'), 'connect'); $('connect').classList.add('main');
+  if (!$('status').classList.contains('err')) say('off');
 }
 $('connect').onclick = () => ch ? disconnect() : connect();
 
@@ -570,6 +664,32 @@ setInterval(() => {
   $('stat').textContent = 'FPS ' + (!ch ? '-' : (sheet && !sheetStream) || blendWant > 0 ? 60 : fps);
 }, 1000);
 window.addEventListener('resize', () => { drawn = false; });
+
+/* ---------- language, offline copy ---------- */
+let offlineReady = false;
+const MSG_DEFAULTS = Object.values(L).map(l => l.msgDefault);
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+  const m = $('msg');
+  m.placeholder = t('msgHint');
+  if (!m.value || MSG_DEFAULTS.includes(m.value)) m.value = t('msgDefault');     // a message the visitor typed stays
+  countMsg(); sayDraw();
+  $('ver').textContent = 'LED Live ' + PAGE_REV + (offlineReady ? ' · ' + t('offline') : '');
+}
+$('lang').value = lang;
+$('lang').onchange = () => {
+  lang = $('lang').value;
+  try { localStorage.setItem('led-live-lang', lang); } catch (e) { /* the choice lasts for this visit only */ }
+  applyLang();
+};
+applyLang();
+// From https the page asks the host's sw.js to keep a copy: after one visit it opens with no network, and
+// stays an https page, so the microphone works too. Opened as a file it needs none of this.
+if (location.protocol === 'https:' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready)
+    .then(() => { offlineReady = true; applyLang(); }).catch(() => {});
+}
 requestAnimationFrame(tick);
 </script>
 </body>
