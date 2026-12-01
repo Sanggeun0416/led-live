@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>LED Live</title>
+<meta name="theme-color" content="#101114">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
 <!--
   Live screen of the 32x20 LED tag from a phone (Web Bluetooth: Chrome on Android or on a PC).
   The page writes whole frames to the tag's 0x1337 characteristic with BLE_CMD_LED_LIVE (0xE2,
@@ -11,6 +14,8 @@
   4 bits a pixel otherwise (two writes). One file, no libraries, nothing fetched: copy it to the phone and
   open it in Chrome, with no internet at all. Only the microphone (sound) needs the page to come from https;
   there a service worker (sw.js next to the page, if the host has it) keeps a copy for the times without a network.
+  On a tablet on a stand: the button with the four corners hides the browser's bars, and from the https page
+  "Install app" / "Add to Home screen" in Chrome's menu makes it an app that opens full screen (manifest.json).
   The words on the page come in English, Korean and Vietnamese (the table L below).
 -->
 <style>
@@ -25,6 +30,8 @@
   button.on { border-color: var(--led); color: var(--led); }
   button.main { background: var(--led); color: #1a1300; border-color: var(--led); font-weight: 600; }
   button:disabled { opacity: .45; }
+  #full { padding: 10px; line-height: 0; }
+  #full svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; min-height: 44px; }
   #status { font-size: 13px; color: var(--dim); min-height: 20px; margin: 6px 0 10px; }
   #status.err { color: var(--warn); }
@@ -50,6 +57,7 @@
     <option value="ko">한국어</option>
     <option value="vi">Tiếng Việt</option>
   </select>
+  <button id="full" hidden aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
   <button id="connect" class="main" data-t="connect">Connect</button>
 </header>
 <div id="status"></div>
@@ -102,7 +110,7 @@ const cv = $('screen'), ctx = cv.getContext('2d');
 /* ---------- the words on the page ---------- */
 // English unless the visitor picked another language here before. An element with data-t shows the text of
 // that key; {0} is filled in by the caller. A key missing in a language falls back to English.
-const PAGE_REV = 'r3';
+const PAGE_REV = 'r4';
 const L = {
   en: {
     connect: 'Connect', disconnect: 'Disconnect',
@@ -664,6 +672,18 @@ setInterval(() => {
   $('stat').textContent = 'FPS ' + (!ch ? '-' : (sheet && !sheetStream) || blendWant > 0 ? 60 : fps);
 }, 1000);
 window.addEventListener('resize', () => { drawn = false; });
+
+/* ---------- full screen ---------- */
+// For a tablet on a stand: the button hides the browser's bars, and Back or a swipe from the edge brings them
+// back. Installed from the hosted page the app already opens full screen, so the button stays hidden there.
+if (document.documentElement.requestFullscreen && !matchMedia('(display-mode: fullscreen)').matches) {
+  $('full').hidden = false;
+  $('full').onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  };
+  document.addEventListener('fullscreenchange', () => { $('full').classList.toggle('on', !!document.fullscreenElement); });
+}
 
 /* ---------- language, offline copy ---------- */
 let offlineReady = false;
