@@ -74,12 +74,18 @@
 
 <h2 data-t="anim">Animations</h2>
 <div class="grid" id="anims">
+  <button id="auto" data-t="a.auto">Auto</button>
   <button data-demo="ball" data-t="a.ball">Ball</button>
   <button data-demo="rain" data-t="a.rain">Rain</button>
   <button data-demo="ripple" data-t="a.ripple">Ripple</button>
   <button data-demo="clock" data-t="a.clock">Clock</button>
   <button data-demo="sound" data-t="a.sound">Sound</button>
 </div>
+<label><span data-t="autoEvery">Auto: next one every</span>
+  <select id="autosec" aria-label="Auto">
+    <option value="10"></option><option value="30"></option><option value="60" selected></option>
+    <option value="120"></option><option value="300"></option><option value="600"></option>
+  </select></label>
 
 <h2><span data-t="sign">Scrolling text</span> <span id="msgn"></span></h2>
 <div class="row">
@@ -110,13 +116,13 @@ const cv = $('screen'), ctx = cv.getContext('2d');
 /* ---------- the words on the page ---------- */
 // English unless the visitor picked another language here before. An element with data-t shows the text of
 // that key; {0} is filled in by the caller. A key missing in a language falls back to English.
-const PAGE_REV = 'r4';
+const PAGE_REV = 'r5';
 const L = {
   en: {
     connect: 'Connect', disconnect: 'Disconnect',
     idle: 'Not connected. You can draw on the screen below without a connection.', off: 'Not connected.',
     draw: 'Drawing', pen: 'Pen', eraser: 'Eraser', clear: 'Clear', invert: 'Invert',
-    anim: 'Animations',
+    anim: 'Animations', 'a.auto': 'Auto', autoEvery: 'Auto: next one every', sec: '{0} s', min: '{0} min',
     'a.pong': 'Pong', 'a.snake': 'Snake', 'a.tetris': 'Tetris', 'a.breakout': 'Breakout', 'a.cannon': 'Cannon',
     'a.car-race': 'Cars', 'a.piano-roll': 'Piano',
     'a.ball': 'Ball', 'a.rain': 'Rain', 'a.ripple': 'Ripple', 'a.clock': 'Clock', 'a.sound': 'Sound',
@@ -135,7 +141,7 @@ const L = {
     connect: '연결', disconnect: '끊기',
     idle: '연결 안 됨. 연결 없이도 아래 화면에 그려 볼 수 있음.', off: '연결 안 됨.',
     draw: '그림판', pen: '펜', eraser: '지우개', clear: '전체 지우기', invert: '반전',
-    anim: '애니메이션',
+    anim: '애니메이션', 'a.auto': '자동', autoEvery: '자동: 다음으로 넘어가는 간격', sec: '{0}초', min: '{0}분',
     'a.pong': '퐁', 'a.snake': '뱀', 'a.tetris': '테트리스', 'a.breakout': '벽돌깨기', 'a.cannon': '대포',
     'a.car-race': '자동차', 'a.piano-roll': '피아노',
     'a.ball': '공', 'a.rain': '비', 'a.ripple': '물결', 'a.clock': '시계', 'a.sound': '소리 반응',
@@ -154,7 +160,7 @@ const L = {
     connect: 'Kết nối', disconnect: 'Ngắt',
     idle: 'Chưa kết nối. Bạn vẫn có thể vẽ thử trên màn hình bên dưới.', off: 'Chưa kết nối.',
     draw: 'Vẽ', pen: 'Bút', eraser: 'Tẩy', clear: 'Xóa hết', invert: 'Đảo màu',
-    anim: 'Hoạt ảnh',
+    anim: 'Hoạt ảnh', 'a.auto': 'Tự động', autoEvery: 'Tự động: chuyển sau mỗi', sec: '{0} giây', min: '{0} phút',
     'a.pong': 'Pong', 'a.snake': 'Rắn', 'a.tetris': 'Xếp hình', 'a.breakout': 'Phá gạch', 'a.cannon': 'Đại bác',
     'a.car-race': 'Đua xe', 'a.piano-roll': 'Piano',
     'a.ball': 'Bóng', 'a.rain': 'Mưa', 'a.ripple': 'Gợn sóng', 'a.clock': 'Đồng hồ', 'a.sound': 'Âm thanh',
@@ -180,6 +186,7 @@ function setT(el, key) { el.dataset.t = key; el.textContent = t(key); }
 let dev = null, ch = null, chain = Promise.resolve();
 let busy = false, dirty = false, lastSend = 0, sent = 0, sentAt = 0;
 let tool = 1, demo = null, demoTimer = null, audio = null;
+let auto = false, autoBusy = false, autoIdx = -1, autoAt = 0, autoSec = 60;    // Auto: on / it is changing the animation itself / place in the list / time of the next change / seconds on each
 let sceneNext = false, blendWant = 0, blendSent = -1;   // the next frame opens a scene / crossfade time in ms, wanted and at the tag
 let sheet = null, sheetStream = false, mute = false;   // a stored animation is selected / the page has to send it / nothing is sent
 
@@ -287,8 +294,8 @@ try {
 } catch (e) { ticker = null; }
 function every(ms, fn) {
   everyStop();
-  tickFn = fn;
-  if (ticker) ticker.postMessage(ms); else demoTimer = setInterval(fn, ms);
+  tickFn = () => { fn(); autoCheck(); };     // whatever plays also looks at the time of Auto's next change
+  if (ticker) ticker.postMessage(ms); else demoTimer = setInterval(tickFn, ms);
 }
 function everyStop() {
   tickFn = null;
@@ -395,6 +402,7 @@ async function startDemo(name) {
 }
 function stopDemo() {
   everyStop();
+  if (auto && !autoBusy) { auto = false; $('auto').classList.remove('on'); }
   demo = null; sheet = null; sheetStream = false; mute = false;
   blendWant = 0;                            // a finger drawing goes up at once
   mixMs = 0; fade = null; gain = 1; snapNext = false; holdDark = false; up = null;
@@ -527,7 +535,7 @@ function startSheet(s) {
   if (ch) showOnTag(s);
 }
 // One list for the user: the stored animations first, then the ones the page computes
-const firstDemo = $('anims').firstElementChild;
+const firstDemo = $('anims').querySelector('[data-demo]');
 for (const s of SHEETS) {
   const b = document.createElement('button');
   s.key = 'a.' + s.id;                      // the name shown comes from the table L, not from the label above
@@ -535,6 +543,33 @@ for (const s of SHEETS) {
   b.onclick = () => sheet === s ? stopDemo() : startSheet(s);
   $('anims').insertBefore(b, firstDemo);
 }
+
+/* ---------- auto ---------- */
+// Auto plays the animations one after another, each for autoSec seconds: the stored ones, then the computed
+// ones without the sound screen (it needs the microphone, and a silent hall shows nothing). The time is looked
+// at on the tick of the animation that plays, which comes from the worker: so Auto goes on in a tab that is
+// not in front. Choosing an animation, drawing or the signboard ends it.
+const AUTO = [...SHEETS.map(s => () => startSheet(s)), ...Object.keys(demos).filter(d => d !== 'sound').map(d => () => startDemo(d))];
+function autoNext() {
+  autoIdx = (autoIdx + 1) % AUTO.length;
+  autoAt = performance.now() + autoSec * 1000;
+  autoBusy = true;
+  try { AUTO[autoIdx](); } finally { autoBusy = false; }
+}
+function autoCheck() { if (auto && performance.now() >= autoAt) autoNext(); }
+$('auto').onclick = () => {
+  if (auto) { stopDemo(); return; }
+  stopDemo();
+  auto = true; autoIdx = -1; $('auto').classList.add('on');
+  autoNext();
+};
+try { const v = +localStorage.getItem('led-live-auto-sec'); if ([...$('autosec').options].some(o => +o.value === v)) autoSec = v; } catch (e) { /* no storage: a minute */ }
+$('autosec').value = autoSec;
+$('autosec').onchange = () => {
+  autoSec = +$('autosec').value;
+  autoAt = performance.now() + autoSec * 1000;          // the animation on now gets the new time in full
+  try { localStorage.setItem('led-live-auto-sec', autoSec); } catch (e) { /* the choice lasts for this visit only */ }
+};
 
 /* ---------- Bluetooth ---------- */
 /// The status line: a key of L and what goes into its {0}. Kept, so a change of language rewrites it;
@@ -695,6 +730,7 @@ function applyLang() {
   m.placeholder = t('msgHint');
   if (!m.value || MSG_DEFAULTS.includes(m.value)) m.value = t('msgDefault');     // a message the visitor typed stays
   countMsg(); sayDraw();
+  for (const o of $('autosec').options) o.textContent = +o.value < 60 ? t('sec', o.value) : t('min', o.value / 60);
   $('ver').textContent = 'LED Live ' + PAGE_REV + (offlineReady ? ' · ' + t('offline') : '');
 }
 $('lang').value = lang;
